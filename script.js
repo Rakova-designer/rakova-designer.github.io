@@ -70,6 +70,7 @@
     var prev = carousel.querySelector('.carousel__arrow--prev');
     var next = carousel.querySelector('.carousel__arrow--next');
     var drag = null;
+    var current = null;
 
     // прокрутка, при которой карточка стоит ровно по центру окна
     function centerOf(card) {
@@ -93,22 +94,27 @@
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     }
 
-    // Остановились на копии — переносимся на ту же карточку в оригиналах.
-    // Время роликов переносим тоже, иначе анимация на экране дёрнулась бы.
+    // Уходящий ролик сразу возвращается к poster, до начала движения ленты.
+    // load() восстанавливает именно обложку, которая может отличаться от кадра 0.
+    function resetCurrent() {
+      if (!current) { return; }
+      var previous = current;
+      current = null;
+      previous.classList.remove('is-current');
+      Array.prototype.forEach.call(previous.querySelectorAll('video'), function (video) {
+        video.pause();
+        video.load();
+      });
+    }
+
+    // На границе набора соседние карточки показывают одинаковые poster,
+    // поэтому перенос с копий на оригиналы не меняет видимый кадр.
     function wrap() {
       if (drag) { return; }
       var index = currentIndex();
       if (index >= count && index < 2 * count) { return; }
 
       var target = index < count ? index + count : index - count;
-      var from = cards[index].querySelectorAll('video');
-      var to = cards[target].querySelectorAll('video');
-      Array.prototype.forEach.call(to, function (video, i) {
-        if (from[i] && from[i].readyState > 0 && video.readyState > 0) {
-          video.currentTime = from[i].currentTime;
-        }
-      });
-
       viewport.scrollLeft += centerOf(cards[target]) - centerOf(cards[index]);
     }
 
@@ -117,7 +123,9 @@
 
     function go(step) {
       var index = Math.max(0, Math.min(cards.length - 1, currentIndex() + step));
-      viewport.scrollTo({ left: centerOf(cards[index]), behavior: behavior() });
+      var left = centerOf(cards[index]);
+      if (Math.abs(viewport.scrollLeft - left) > 1) { resetCurrent(); }
+      viewport.scrollTo({ left: left, behavior: behavior() });
     }
 
     if (prev) { prev.addEventListener('click', function () { go(-1); }); }
@@ -126,12 +134,11 @@
     // Центральная карточка получает is-current: ролик в карусели играет только
     // у неё, соседние стоят (см. видео-креативы ниже). Событие carousel:current
     // будит видео-логику, когда центр сменился.
-    var current = null;
     function markCurrent() {
       if (drag) { return; }
       var card = cards[currentIndex()];
       if (card === current) { return; }
-      if (current) { current.classList.remove('is-current'); }
+      resetCurrent();
       card.classList.add('is-current');
       current = card;
       carousel.dispatchEvent(new CustomEvent('carousel:current', { bubbles: true }));
@@ -143,6 +150,11 @@
     });
 
     function settled() { wrap(); markCurrent(); }
+
+    // Колесо, тачпад, клавиатура и свайп тоже сбрасывают уходящий ролик.
+    viewport.addEventListener('scroll', function () {
+      if (current && Math.abs(viewport.scrollLeft - centerOf(current)) > 2) { resetCurrent(); }
+    });
 
     // После каждой остановки ленты проверяем, не стоим ли на копии. Где нет
     // события scrollend, ждём паузу в прокрутке.
@@ -168,6 +180,7 @@
       if (!drag.moved && Math.abs(event.clientX - drag.x) < 6) { return; }
       if (!drag.moved) {
         drag.moved = true;
+        resetCurrent();
         viewport.classList.add('is-dragging');
         viewport.setPointerCapture(event.pointerId);
       }
