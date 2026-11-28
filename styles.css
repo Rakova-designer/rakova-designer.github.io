@@ -854,6 +854,7 @@ oillink»),
   .fm-visual-wrap,
   .period-visual-wrap,
   .auto-visual-wrap,
+  .speaker-visual,
   .zaryad-visual-wrap { visibility: hidden; }
   /* «Auto»: левый край видимой части обложки уходит в темноту, как у «ТВ-ассистента».
      Градиент поверх ролика, а не в кадре: cover режет края по-разному на разных экранах. */
@@ -876,6 +877,7 @@ oillink»),
   .stage:has(.fm-visual-wrap) .stage__media { background-position: 75% 50%; }
   /* «OilLink»: ноутбук у правого края, слева тёмная нефть — тоже режем слева */
   .stage:has(.oillink-visual-wrap) .stage__media { background-position: 80% 50%; }
+  .stage:has(.speaker-visual) .stage__media { background-position: 80% 50%; }
   /* …и маленькая размытая «дальняя» сфера слева внизу — отдельным слоем,
      чтобы её не срезало вместе с краем обложки (sources/period-hero/farsphere.cjs) */
   .stage:has(.period-visual-wrap) .stage__media::after {
