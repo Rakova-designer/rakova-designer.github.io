@@ -73,7 +73,10 @@
 
     // прокрутка, при которой карточка стоит ровно по центру окна
     function centerOf(card) {
-      return card.offsetLeft + card.offsetWidth / 2 - viewport.clientWidth / 2;
+      var viewportStyle = window.getComputedStyle(viewport);
+      var inset = (parseFloat(viewportStyle.scrollPaddingLeft) || 0) -
+        (parseFloat(viewportStyle.scrollPaddingRight) || 0);
+      return card.offsetLeft + card.offsetWidth / 2 - (viewport.clientWidth + inset) / 2;
     }
 
     function currentIndex() {
@@ -135,6 +138,10 @@
     }
     markCurrent();
 
+    window.addEventListener('resize', function () {
+      if (current && !drag) { viewport.scrollLeft = centerOf(current); }
+    });
+
     function settled() { wrap(); markCurrent(); }
 
     // После каждой остановки ленты проверяем, не стоим ли на копии. Где нет
@@ -152,17 +159,24 @@
     // Перетаскивание мышью. Палец и перо листают нативно — их не трогаем.
     viewport.addEventListener('pointerdown', function (event) {
       if (event.pointerType !== 'mouse' || event.button !== 0) { return; }
+      if (event.target.closest('button')) { return; }
       drag = { x: event.clientX, left: viewport.scrollLeft };
-      viewport.classList.add('is-dragging'); // привязка к карточкам выключается на время
-      viewport.setPointerCapture(event.pointerId);
     });
 
     viewport.addEventListener('pointermove', function (event) {
-      if (drag) { viewport.scrollLeft = drag.left - (event.clientX - drag.x); }
+      if (!drag) { return; }
+      if (!drag.moved && Math.abs(event.clientX - drag.x) < 6) { return; }
+      if (!drag.moved) {
+        drag.moved = true;
+        viewport.classList.add('is-dragging');
+        viewport.setPointerCapture(event.pointerId);
+      }
+      viewport.scrollLeft = drag.left - (event.clientX - drag.x);
     });
 
     function release() {
       if (!drag) { return; }
+      if (!drag.moved) { drag = null; return; }
       drag = null;
 
       // доводим до ближайшей карточки и только потом возвращаем привязку
@@ -204,6 +218,24 @@
     // там всё по-старому: играет то, что на экране.
     var hoverDevice = window.matchMedia('(hover: hover) and (pointer: fine)');
     var hovered = [];
+    var userStarted = [];
+
+    function syncSoundButton(video) {
+      var button = video.parentNode.querySelector('.video__sound');
+      if (!button) { return; }
+      var label = video.muted ? 'Включить звук' : 'Выключить звук';
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(!video.muted));
+      button.title = label;
+      button.classList.toggle('is-muted', video.muted);
+    }
+
+    function resetSound(video) {
+      video.muted = true;
+      var at = userStarted.indexOf(video);
+      if (at !== -1) { userStarted.splice(at, 1); }
+      syncSoundButton(video);
+    }
 
     // Страница может попросить, чтобы все её ролики играли сами (data-autoplay
     // на секции) — так на Auto, где ролики и есть содержание кейса.
@@ -226,17 +258,21 @@
     }
 
     function play(video) {
-      if (reducedMotion.matches || !isInView(video)) { return; }
-      if (onHover(video) && hovered.indexOf(video) === -1) { return; }
+      var requested = userStarted.indexOf(video) !== -1;
+      if ((reducedMotion.matches && !requested) || !isInView(video) || document.hidden) { return; }
+      if (onHover(video) && hovered.indexOf(video) === -1 && !requested) { return; }
       if (offCenter(video)) { video.pause(); return; }
       // autoplay может быть отклонён политикой браузера — тогда остаётся poster
       var attempt = video.play();
-      if (attempt && typeof attempt.catch === 'function') { attempt.catch(function () {}); }
+      if (attempt && typeof attempt.catch === 'function') {
+        attempt.catch(function () { if (video.paused) { resetSound(video); } });
+      }
     }
 
     function stopAll() {
       videos.forEach(function (video) {
         video.pause();
+        resetSound(video);
         video.removeAttribute('autoplay');
       });
     }
@@ -272,6 +308,33 @@
     videos.forEach(function (video) {
       if (video.closest('.stage__media')) { return; }
       var card = video.parentNode;
+      if (video.hasAttribute('data-sound')) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'video__sound is-muted';
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+          '<path d="M11 5 6 9H3v6h3l5 4V5Z" />' +
+          '<path class="video__sound-on" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" />' +
+          '<path class="video__sound-off" d="m16 9 6 6m0-6-6 6" /></svg>';
+        card.classList.add('media--sound');
+        card.appendChild(button);
+        syncSoundButton(video);
+        video.addEventListener('volumechange', function () { syncSoundButton(video); });
+        video.addEventListener('pause', function () { resetSound(video); });
+
+        card.addEventListener('click', function (event) {
+          if (event.target !== video && !button.contains(event.target)) { return; }
+          if (offCenter(video)) { return; }
+          var enable = video.muted;
+          videos.forEach(function (other) { if (other !== video) { resetSound(other); } });
+          video.muted = !enable;
+          if (userStarted.indexOf(video) === -1) { userStarted.push(video); }
+          markInView(video, true);
+          warmUp(video);
+          play(video);
+          syncSoundButton(video);
+        });
+      }
       // значок «плей» в углу (styles.css, .media--hover) — только там, где
       // ролик ждёт наведения; пока играет, значок спрятан
       if (onHover(video)) {
@@ -289,9 +352,15 @@
         if (!hoverDevice.matches) { return; }
         var at = hovered.indexOf(video);
         if (at !== -1) { hovered.splice(at, 1); }
-        video.pause();
+        if (onHover(video)) { video.pause(); }
+        resetSound(video);
       });
     });
+
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { stopAll(); } else { videos.forEach(play); }
+    });
+    window.addEventListener('pagehide', stopAll);
 
     if (reducedMotion.matches) { stopAll(); }
 
