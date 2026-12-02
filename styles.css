@@ -769,6 +769,19 @@ oillink»),
    так лента не улетает за копии, которыми script.js делает её бесконечной */
 .carousel__track > * { flex: none; scroll-snap-align: center; scroll-snap-stop: always; }
 
+.carousel__track .media--video { position: relative; }
+
+.media--video > .carousel__poster {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.carousel__poster.is-hidden { opacity: 0; }
+
 .carousel__cursor {
   position: fixed;
   top: 0;
@@ -798,6 +811,7 @@ oillink»),
 .carousel__cursor.is-pressed svg { transform: scale(0.76); }
 
 @media (prefers-reduced-motion: no-preference) {
+  .carousel__poster { transition: opacity 0.24s ease-in-out; }
   .carousel__cursor { transition: opacity 0.2s ease-in-out; }
   .carousel__cursor svg { transition: transform 0.16s ease; }
 }

@@ -73,6 +73,55 @@
     var cards = Array.prototype.slice.call(track.children);
     var drag = null;
     var current = null;
+    var videoStops = new Map();
+    var fadingPosters = new Set();
+    var wrapPending = false;
+
+    // Обложка остаётся отдельным слоем, пока браузер не отрисует видео.
+    cards.forEach(function (card) {
+      Array.prototype.forEach.call(card.querySelectorAll('video[poster]'), function (video) {
+        var poster = document.createElement('img');
+        poster.className = 'carousel__poster';
+        poster.alt = '';
+        poster.src = video.poster;
+        video.after(poster);
+
+        video.addEventListener('playing', function () {
+          function revealVideo() {
+            if (!video.paused && card.classList.contains('is-current')) {
+              poster.classList.add('is-hidden');
+            }
+          }
+
+          if (video.requestVideoFrameCallback) { video.requestVideoFrameCallback(revealVideo); }
+          else { revealVideo(); }
+        });
+
+        videoStops.set(video, function () {
+          video.pause();
+          poster.classList.remove('is-hidden');
+
+          function rewind() {
+            if (video.paused && !card.classList.contains('is-current') && video.currentTime !== 0) {
+              video.currentTime = 0;
+            }
+          }
+
+          // Перематываем только под непрозрачной обложкой, чтобы первый кадр не мелькнул.
+          var fade = poster.getAnimations && poster.getAnimations()[0];
+          if (!fade) { rewind(); return; }
+          fadingPosters.add(fade);
+          function finishFade() {
+            fadingPosters.delete(fade);
+            if (wrapPending && !fadingPosters.size) {
+              wrapPending = false;
+              settled();
+            }
+          }
+          fade.finished.then(function () { rewind(); finishFade(); }, finishFade);
+        });
+      });
+    });
 
     function viewportCenter() {
       var viewportStyle = window.getComputedStyle(viewport);
@@ -100,38 +149,30 @@
       return window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
     }
 
-    // Уходящий ролик сразу возвращается к poster, до начала движения ленты.
-    // load() восстанавливает именно обложку, которая может отличаться от кадра 0.
     function resetCurrent() {
       if (!current) { return; }
       var previous = current;
       current = null;
       previous.classList.remove('is-current');
       Array.prototype.forEach.call(previous.querySelectorAll('video'), function (video) {
-        video.pause();
-        video.load();
+        var stop = videoStops.get(video);
+        if (stop) { stop(); } else { video.pause(); video.load(); }
       });
-    }
-
-    // На границе набора соседние карточки показывают одинаковые poster,
-    // поэтому перенос с копий на оригиналы не меняет видимый кадр.
-    function wrap() {
-      if (drag) { return; }
-      var index = currentIndex();
-      if (index >= count && index < 2 * count) { return; }
-
-      var target = index < count ? index + count : index - count;
-      viewport.scrollLeft += centerOf(cards[target]) - centerOf(cards[index]);
     }
 
     // В макете по центру средний экран, соседние свисают за края.
     viewport.scrollLeft = centerOf(cards[count + Math.floor((count - 1) / 2)]);
 
-    function go(step) {
-      var index = Math.max(0, Math.min(cards.length - 1, currentIndex() + step));
-      var left = centerOf(cards[index]);
-      if (Math.abs(viewport.scrollLeft - left) > 1) { resetCurrent(); }
+    function moveTo(index) {
+      var left = Math.max(0, Math.min(viewport.scrollWidth - viewport.clientWidth, centerOf(cards[index])));
+      if (Math.abs(viewport.scrollLeft - left) <= 1) { return false; }
+      resetCurrent();
       viewport.scrollTo({ left: left, behavior: behavior() });
+      return true;
+    }
+
+    function go(step) {
+      moveTo(Math.max(0, Math.min(cards.length - 1, currentIndex() + step)));
     }
 
     viewport.addEventListener('keydown', function (event) {
@@ -159,10 +200,23 @@
       if (current && !drag) { viewport.scrollLeft = centerOf(current); }
     });
 
-    function settled() { wrap(); markCurrent(); }
+    function settled() {
+      if (drag) { return; }
+      var index = currentIndex();
+      if (moveTo(index)) { return; }
+      viewport.classList.remove('is-dragging');
+
+      // Переносим ленту с копии на оригинал, когда обложки по краям совпадают.
+      if (index < count || index >= 2 * count) {
+        if (fadingPosters.size) { wrapPending = true; return; }
+        viewport.scrollLeft = centerOf(cards[index < count ? index + count : index - count]);
+      }
+      markCurrent();
+    }
 
     // Колесо, тачпад, клавиатура и свайп тоже сбрасывают уходящий ролик.
     viewport.addEventListener('scroll', function () {
+      wrapPending = false;
       if (current && Math.abs(viewport.scrollLeft - centerOf(current)) > 2) { resetCurrent(); }
     });
 
@@ -266,17 +320,7 @@
         return;
       }
 
-      // доводим до ближайшей карточки и только потом возвращаем привязку
-      var target = centerOf(cards[currentIndex()]);
-      function snapBack() { viewport.classList.remove('is-dragging'); }
-
-      if (Math.abs(target - viewport.scrollLeft) < 1) { snapBack(); settled(); return; }
-      viewport.scrollTo({ left: target, behavior: behavior() });
-      if ('onscrollend' in window) {
-        viewport.addEventListener('scrollend', snapBack, { once: true });
-      } else {
-        setTimeout(snapBack, 500);
-      }
+      settled();
     }
 
     viewport.addEventListener('pointerup', release);
