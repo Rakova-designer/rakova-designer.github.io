@@ -36,7 +36,7 @@
   /* -------------------------------------------- бесконечная карусель */
 
   // Листание пальцем, тачпадом и клавиатурой даёт сам браузер (scroll-snap).
-  // Скрипт делает ленту бесконечной, добавляет стрелки и перетаскивание мышью.
+  // Скрипт делает ленту бесконечной и добавляет навигацию мышью.
   //
   // Бесконечность: перед карточками и после них ставится по полной копии набора.
   // Когда лента останавливается на копии, прокрутка незаметно переносится на
@@ -46,7 +46,11 @@
   Array.prototype.forEach.call(document.querySelectorAll('.carousel'), function (carousel) {
     var viewport = carousel.querySelector('.carousel__viewport');
     var track = carousel.querySelector('.carousel__track');
+    var cursor = carousel.querySelector('.carousel__cursor');
     if (!viewport || !track || !track.children.length) { return; }
+
+    // При прокрутке кольцо затухает в координатах курсора и не едет вместе с лентой.
+    if (cursor) { document.body.appendChild(cursor); }
 
     var originals = Array.prototype.slice.call(track.children);
     var count = originals.length;
@@ -67,17 +71,19 @@
 
     // [копии][оригиналы][копии] — оригиналы занимают индексы count .. 2*count-1
     var cards = Array.prototype.slice.call(track.children);
-    var prev = carousel.querySelector('.carousel__arrow--prev');
-    var next = carousel.querySelector('.carousel__arrow--next');
     var drag = null;
     var current = null;
 
-    // прокрутка, при которой карточка стоит ровно по центру окна
-    function centerOf(card) {
+    function viewportCenter() {
       var viewportStyle = window.getComputedStyle(viewport);
       var inset = (parseFloat(viewportStyle.scrollPaddingLeft) || 0) -
         (parseFloat(viewportStyle.scrollPaddingRight) || 0);
-      return card.offsetLeft + card.offsetWidth / 2 - (viewport.clientWidth + inset) / 2;
+      return (viewport.clientWidth + inset) / 2;
+    }
+
+    // прокрутка, при которой карточка стоит ровно по центру окна
+    function centerOf(card) {
+      return card.offsetLeft + card.offsetWidth / 2 - viewportCenter();
     }
 
     function currentIndex() {
@@ -128,8 +134,12 @@
       viewport.scrollTo({ left: left, behavior: behavior() });
     }
 
-    if (prev) { prev.addEventListener('click', function () { go(-1); }); }
-    if (next) { next.addEventListener('click', function () { go(1); }); }
+    viewport.addEventListener('keydown', function (event) {
+      if (event.target !== viewport || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) { return; }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') { return; }
+      event.preventDefault();
+      go(event.key === 'ArrowLeft' ? -1 : 1);
+    });
 
     // Центральная карточка получает is-current: ролик в карусели играет только
     // у неё, соседние стоят (см. видео-креативы ниже). Событие carousel:current
@@ -168,14 +178,67 @@
       });
     }
 
-    // Перетаскивание мышью. Палец и перо листают нативно — их не трогаем.
+    function isControl(target) {
+      return target.closest('a[href], button, video[controls], video[data-sound]');
+    }
+
+    function hideCursor() {
+      viewport.classList.remove('has-cursor');
+      if (cursor) { cursor.classList.remove('is-visible', 'is-pressed'); }
+    }
+
+    var lastPointer = null;
+
+    // При прокрутке под неподвижной мышью может оказаться другая часть страницы.
+    function syncCursor() {
+      var target = lastPointer && document.elementFromPoint(lastPointer.x, lastPointer.y);
+      if (!target || !viewport.contains(target) || isControl(target)) {
+        hideCursor();
+        return;
+      }
+      cursor.style.transform = 'translate3d(' + lastPointer.x + 'px, ' + lastPointer.y + 'px, 0) translate(-50%, -50%)';
+      cursor.classList.add('is-visible');
+      viewport.classList.add('has-cursor');
+    }
+
+    function trackPointer(event) {
+      if (event.type !== 'wheel' && event.pointerType !== 'mouse') { return; }
+      lastPointer = { x: event.clientX, y: event.clientY };
+      syncCursor();
+    }
+
+    function clearPointer() {
+      lastPointer = null;
+      hideCursor();
+    }
+
+    if (cursor) {
+      document.documentElement.addEventListener('pointerenter', trackPointer);
+      document.documentElement.addEventListener('pointerleave', clearPointer);
+      window.addEventListener('pointermove', trackPointer, { passive: true });
+      window.addEventListener('wheel', trackPointer, { passive: true });
+      window.addEventListener('scroll', syncCursor, { passive: true, capture: true });
+      window.addEventListener('blur', clearPointer);
+      window.addEventListener('pointerdown', function (event) {
+        if (event.pointerType !== 'mouse') { clearPointer(); }
+      }, { passive: true });
+    }
+
+    viewport.addEventListener('pointerleave', function (event) {
+      if (event.pointerType !== 'mouse') { return; }
+      if (drag && !drag.moved) { drag = null; }
+    });
+
+    // Клик листает по направлению от центра. Палец и перо листают нативно.
     viewport.addEventListener('pointerdown', function (event) {
       if (event.pointerType !== 'mouse' || event.button !== 0) { return; }
-      if (event.target.closest('button')) { return; }
-      drag = { x: event.clientX, left: viewport.scrollLeft };
+      if (isControl(event.target)) { return; }
+      if (cursor) { cursor.classList.add('is-pressed'); }
+      drag = { x: event.clientX, y: event.clientY, left: viewport.scrollLeft };
     });
 
     viewport.addEventListener('pointermove', function (event) {
+      if (event.pointerType !== 'mouse') { return; }
       if (!drag) { return; }
       if (!drag.moved && Math.abs(event.clientX - drag.x) < 6) { return; }
       if (!drag.moved) {
@@ -187,10 +250,21 @@
       viewport.scrollLeft = drag.left - (event.clientX - drag.x);
     });
 
-    function release() {
-      if (!drag) { return; }
-      if (!drag.moved) { drag = null; return; }
+    function release(event) {
+      if (!drag || event.pointerType !== 'mouse') { return; }
+      var gesture = drag;
       drag = null;
+      if (cursor) { cursor.classList.remove('is-pressed'); }
+
+      if (event.type === 'pointercancel') { hideCursor(); }
+      if (!gesture.moved) {
+        if (event.type === 'pointerup' && event.button === 0 && !isControl(event.target) &&
+            Math.abs(event.clientX - gesture.x) < 6 && Math.abs(event.clientY - gesture.y) < 6) {
+          var x = event.clientX - viewport.getBoundingClientRect().left;
+          go(x < viewportCenter() ? -1 : 1);
+        }
+        return;
+      }
 
       // доводим до ближайшей карточки и только потом возвращаем привязку
       var target = centerOf(cards[currentIndex()]);

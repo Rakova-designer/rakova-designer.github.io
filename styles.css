@@ -689,8 +689,8 @@ oillink»),
 .media--embed .embed__cover img { height: 100%; transition: filter 0.3s ease; }
 .embed__cover:hover img { filter: brightness(1.12); }
 
-/* Значок «плей» по центру обложки. Оформление как у стрелок карусели:
-   подложка и размытие от меню, обводка цветом бейджа. */
+/* Значок «плей» по центру обложки. Подложка и размытие от меню,
+   обводка цветом бейджа. */
 .embed__play {
   position: absolute;
   left: 50%;
@@ -727,12 +727,11 @@ oillink»),
 
 /* ------------------------------- Карусель ------------------------------- */
 
-/* Лента идёт под сайдбар, а центральная карточка и стрелки остаются
-   по центру свободной от меню части экрана. */
+/* Лента идёт под сайдбар, а центральная карточка стоит по центру
+   свободной от меню части экрана. */
 .carousel {
   --card-w: 7rem;
   --card-gap: 0.32rem;
-  --arrow: 0.48rem;
   --carousel-inset: 3.47rem;
   position: relative;
   margin-inline: -0.32rem;
@@ -746,7 +745,6 @@ oillink»),
   scroll-snap-type: x mandatory;
   scroll-padding-left: var(--carousel-inset);
   scrollbar-width: none;
-  cursor: grab;
 }
 
 .carousel__viewport::-webkit-scrollbar { display: none; }
@@ -757,7 +755,7 @@ oillink»),
 }
 
 /* пока тянут мышью, привязка к карточкам выключена — иначе дёргала бы ленту под курсором */
-.carousel__viewport.is-dragging { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+.carousel__viewport.is-dragging { scroll-snap-type: none; user-select: none; }
 
 .carousel__track {
   display: flex;
@@ -771,49 +769,37 @@ oillink»),
    так лента не улетает за копии, которыми script.js делает её бесконечной */
 .carousel__track > * { flex: none; scroll-snap-align: center; scroll-snap-stop: always; }
 
-/* Стрелки стоят в зазорах у центральной карточки: так обе всегда на виду,
-   в том числе левая, которую иначе закрыл бы сайдбар. Подложка и размытие —
-   как у меню, обводка — цветом бейджа. */
-.carousel__arrow {
-  position: absolute;
-  top: 50%;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--arrow);
-  height: var(--arrow);
-  padding: 0;
-  border: 0.02rem solid var(--accent-light);
-  border-radius: 50%;
-  background: var(--sidebar-bg);
-  -webkit-backdrop-filter: blur(0.05rem);
-  backdrop-filter: blur(0.05rem);
-  color: var(--text);
-  cursor: pointer;
-  transform: translate(-50%, -50%);
-  transition: opacity 0.2s ease, box-shadow 0.2s ease;
-  -webkit-tap-highlight-color: transparent;
+.carousel__cursor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 21;
+  width: clamp(94px, 1.42rem, 142px);
+  opacity: 0;
+  pointer-events: none;
+  color: #fff;
 }
 
-.carousel__arrow--prev { left: calc(50% + var(--carousel-inset) / 2 - var(--card-w) / 2 - var(--card-gap) / 2); }
-.carousel__arrow--next { left: calc(50% + var(--carousel-inset) / 2 + var(--card-w) / 2 + var(--card-gap) / 2); }
+.carousel__viewport.has-cursor { cursor: none; }
+.carousel__cursor.is-visible { opacity: 1; }
 
-.carousel__arrow svg {
-  width: 50%;
-  height: 50%;
+.carousel__cursor svg {
+  display: block;
+  width: 100%;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
+  stroke-width: 2.4;
   stroke-linejoin: round;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 80%));
 }
 
-.carousel__arrow:hover { box-shadow: 0 0 0.2rem 0 var(--accent-light); }
+.carousel__cursor-ring { stroke-width: 1.15; opacity: 0.85; }
+.carousel__cursor-dot { fill: currentColor; stroke: none; }
+.carousel__cursor.is-pressed svg { transform: scale(0.76); }
 
-.carousel__arrow:focus-visible {
-  outline: 0.02rem solid var(--text);
-  outline-offset: 0.04rem;
+@media (prefers-reduced-motion: no-preference) {
+  .carousel__cursor { transition: opacity 0.2s ease-in-out; }
+  .carousel__cursor svg { transition: transform 0.16s ease; }
 }
 
 /* ------------------- Крупные визуалы отдельных разделов ------------------- */
@@ -1393,11 +1379,9 @@ oillink»),
 
   .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
   /* карточка почти во всю ширину экрана, соседние выглядывают по краям */
-  .carousel { --card-w: 78vw; --card-gap: 16px; --arrow: 40px; --carousel-inset: 0px; margin-inline: -20px; }
+  .carousel { --card-w: 78vw; --card-gap: 16px; --carousel-inset: 0px; margin-inline: -20px; }
   .carousel__viewport { padding-block: 0; }
   .carousel .media { width: var(--card-w) !important; }
-  .carousel__arrow { border-width: 2px; }
-  .carousel__arrow:hover { box-shadow: none; }
   .grid .media { width: 100% !important; }
 
   .speaker-visual { position: static; width: 100%; height: auto; }
